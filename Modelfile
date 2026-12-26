@@ -1,0 +1,6 @@
+# Base Ollama Modelfile template for Step 6 / Step 9.
+# scripts/export.sh overwrites this with the quantized GGUF path plus
+# TEMPLATE and PARAMETER directives copied from `ollama show --modelfile <model.ollama_base>`.
+FROM ./runs/export/model-Q4_K_M.gguf
+PARAMETER num_ctx 32768
+PARAMETER temperature 0.2

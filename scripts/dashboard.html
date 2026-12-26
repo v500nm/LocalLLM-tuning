@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local model usage</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211e1b);--ink:light-dark(#191919,#efefef);--soft:light-dark(#5c5852,#a8a29a);--line:light-dark(#d5d0c8,#3a3530);
+--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05);--s5:light-dark(#ee7fac,#e24d8b);--other:light-dark(#8d8880,#77716a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:24px max(16px,3vw) 56px}
+header,.row{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.1;margin:0}h2{font-size:20px;margin:0 0 12px}
+p{margin:4px 0;color:var(--soft)}
+select,button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:0 14px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:20px;margin:28px 0;border-top:2px solid var(--ink);padding-top:16px}
+.figs b{display:block;font-size:32px;line-height:1.15}.figs span{color:var(--soft);font-size:14px}
+section{background:var(--panel);padding:20px;margin-top:20px;border-radius:6px}
+#chart{width:100%;height:260px;display:block}#chart text{fill:var(--soft);font-size:13px}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin-bottom:8px}.key i,td i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:right;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--soft);font-weight:500}
+th:first-child,td:first-child{text-align:left;padding-left:0}td.t{white-space:normal;min-width:200px}
+small{color:var(--soft);font-size:13px}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);padding:8px 12px;border-radius:6px;font-size:13px;white-space:pre;display:none}
+#msg:not(:empty){background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 14px;margin-top:16px;color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>Local model usage</h1><p id="state">Loading…</p></div>
+  <label>Loaded model <select id="model"></select></label>
+</header>
+<p id="msg" role="status"></p>
+<div class="row" id="range" role="group" aria-label="Period" style="margin-top:20px;justify-content:flex-start;gap:8px">
+  <button data-d="1">Today</button><button data-d="7">7 days</button><button data-d="30">30 days</button><button data-d="0">All time</button></div>
+<div class="figs" id="figs"></div>
+<section><h2>Tokens per day by model</h2><div class="key" id="key"></div><svg id="chart" role="img" aria-label="Tokens per day by model; the same totals are in the table below"></svg></section>
+<section><h2>By model</h2><div class="wrap"><table id="bymodel"></table></div></section>
+<section><h2>Session history</h2><div class="wrap"><table id="sessions"></table></div><p><button id="more" hidden>Show more</button></p></section>
+<section><h2>Recent requests</h2><p>Requests through the gateway. Only counts are logged, never the text.</p><div class="wrap"><table id="requests"></table></div></section>
+</main>
+<div id="tip"></div>
+<script>
+{
+const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const n=x=>x>=1e6?(x/1e6).toFixed(x>=1e7?0:1)+'M':x>=1e4?Math.round(x/1e3)+'K':Math.round(x).toLocaleString();
+const when=t=>new Date(t*1e3).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+const total=c=>(c.input||0)+(c.cached||0)+(c.output||0), sum=(a,f)=>a.reduce((t,x)=>t+(f(x)||0),0);
+const dayStart=t=>{const d=new Date(t*1e3);d.setHours(0,0,0,0);return d.getTime()};
+let S=null, days=+(localStorage.days??7), shown=15, colours={};
+const table=(id,head,rows,empty)=>$(id).innerHTML='<thead><tr>'+head.map(h=>`<th scope="col">${h}</th>`).join('')+'</tr></thead><tbody>'+(rows.join('')||`<tr><td colspan="${head.length}">${empty}</td></tr>`)+'</tbody>';
+const dot=m=>`<i style="background:${colours[m]||'var(--other)'}"></i>${esc(m||'unknown')}`;
+
+function colour(){ // set by configured order, then all-time use, so a filter never recolours a model
+  const use={}; for(const c of S.calls) use[c.model]=(use[c.model]||0)+total(c);
+  const names=[...S.models.map(m=>m.alias),...Object.keys(use).filter(m=>use[m]&&!S.models.some(x=>x.alias===m)).sort((a,b)=>use[b]-use[a])];
+  colours={}; names.slice(0,5).forEach((m,i)=>colours[m]=`var(--s${i+1})`);
+}
+function draw(){
+  if(!S) return;
+  const from=days?dayStart(S.now)-(days-1)*864e5:0, calls=S.calls.filter(c=>c.ts*1e3>=from), reqs=S.requests.filter(r=>r.ts*1e3>=from);
+  document.querySelectorAll('#range button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.d===days));
+  const sess=S.sessions.filter(s=>s.updated*1e3>=from), timed=reqs.filter(r=>r.tps);
+  const fig=(v,l)=>`<div><b>${v}</b><span>${l}</span></div>`;
+  $('figs').innerHTML=fig(n(sum(calls,total)),'tokens in total')+fig(n(sum(calls,c=>c.input)),'new input tokens')+fig(n(sum(calls,c=>c.cached)),'input reused from cache')
+    +fig(n(sum(calls,c=>c.output)),'output tokens')+fig(sess.length,'sessions')+fig(calls.length,'model replies')
+    +fig(timed.length?(sum(timed,r=>r.output)/sum(timed,r=>r.output/r.tps)).toFixed(1):'–','output tokens/s');
+  const by={}; for(const c of calls){const m=by[c.model]??={calls:0,input:0,cached:0,output:0,failed:0};m.calls++;m.failed+=c.failed?1:0;for(const k of['input','cached','output'])m[k]+=c[k]||0}
+  const order=Object.keys(by).sort((a,b)=>total(by[b])-total(by[a]));
+  table('bymodel',['Model','Replies','New input','Cached input','Output','Total','Tokens/s','Failed'],order.map(m=>{const r=timed.filter(x=>x.model===m),b=by[m];
+    return `<tr><td>${dot(m)}</td><td>${b.calls}</td><td>${n(b.input)}</td><td>${n(b.cached)}</td><td>${n(b.output)}</td><td>${n(total(b))}</td><td>${r.length?(sum(r,x=>x.output)/sum(r,x=>x.output/x.tps)).toFixed(1):'–'}</td><td>${b.failed}</td></tr>`}),'Nothing in this period.');
+  table('sessions',['Session','Models','Replies','Input','Output','Last used'],sess.slice(0,shown).map(s=>`<tr><td class="t">${esc(s.title||'Untitled')}${s.parent?' <small>(subagent)</small>':''}<br><small>${esc(s.directory)}</small></td><td>${s.models.map(dot).join('<br>')||'–'}</td><td>${s.messages}</td><td>${n(s.input+s.cached)}</td><td>${n(s.output)}</td><td>${when(s.updated)}</td></tr>`),'No sessions in this period.');
+  $('more').hidden=sess.length<=shown;
+  const ev=[...reqs,...S.switches.filter(r=>r.ts*1e3>=from)].sort((a,b)=>b.ts-a.ts).slice(0,25);
+  table('requests',['Time','Model','Input','Cached','Output','Tokens/s','Seconds','Result'],ev.map(r=>r.event==='request'
+    ?`<tr><td>${when(r.ts)}</td><td>${dot(r.model)}</td><td>${n(r.input)}</td><td>${n(r.cached)}</td><td>${n(r.output)}</td><td>${r.tps??'–'}</td><td>${r.sec}</td><td>${r.failed?'Failed':r.cancelled?'Stopped':'Done'}</td></tr>`
+    :`<tr><td>${when(r.ts)}</td><td>${dot(r.model)}</td><td colspan="4"></td><td>${r.sec??'–'}</td><td>${r.event==='switch'?'Model loaded':'Load failed'}</td></tr>`),'No requests through the gateway in this period.');
+  chart(calls);
+}
+function chart(calls){
+  const svg=$('chart'),W=svg.clientWidth,H=260,L=48,B=24,T=8;
+  const first=days?dayStart(S.now)-(days-1)*864e5:Math.min(...calls.map(c=>dayStart(c.ts)),dayStart(S.now));
+  const list=[]; for(const d=new Date(first);d<=S.now*1e3;d.setDate(d.getDate()+1)) list.push({t:d.getTime(),m:{}});
+  const at=new Map(list.map(d=>[d.t,d]));
+  for(const c of calls){const d=at.get(dayStart(c.ts)),k=colours[c.model]?c.model:'Other';if(d)d.m[k]=(d.m[k]||0)+total(c)}
+  const names=[...Object.keys(colours),'Other'].filter(m=>list.some(d=>d.m[m]));
+  $('key').innerHTML=names.map(m=>`<span>${dot(m)}</span>`).join('');
+  const max=Math.max(1,...list.map(d=>sum(Object.values(d.m),x=>x))),step=(W-L)/list.length,bw=Math.max(1,Math.min(40,step*.7)),y=v=>T+(H-B-T)*(1-v/max);
+  let out=[0,.5,1].map(f=>`<line x1="${L}" x2="${W}" y1="${y(max*f)}" y2="${y(max*f)}" stroke="var(--line)"/><text x="${L-8}" y="${y(max*f)+4}" text-anchor="end">${n(max*f)}</text>`).join('');
+  const every=Math.ceil(list.length/Math.max(1,Math.floor((W-L)/70)));
+  list.forEach((d,i)=>{let v=0;const x=L+step*i+(step-bw)/2;
+    for(const m of names){if(!d.m[m])continue;const h=y(v)-y(v+d.m[m]);out+=`<rect x="${x}" y="${y(v+d.m[m])}" width="${bw}" height="${Math.max(1,h-(h>4?2:0))}" rx="${Math.min(2,h/2)}" fill="${colours[m]||'var(--other)'}"/>`;v+=d.m[m]}
+    if(i%every===0) out+=`<text x="${L+step*(i+.5)}" y="${H-6}" text-anchor="middle">${new Date(d.t).toLocaleDateString([],{month:'short',day:'numeric'})}</text>`;
+    out+=`<rect data-i="${i}" x="${L+step*i}" y="0" width="${step}" height="${H-B}" fill="transparent"/>`});
+  svg.innerHTML=out;
+  svg.onpointermove=e=>{const i=e.target.dataset?.i,t=$('tip');if(i===undefined){t.style.display='none';return}const d=list[i];
+    t.textContent=new Date(d.t).toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})+'\n'+(names.filter(m=>d.m[m]).map(m=>`${m}: ${n(d.m[m])}`).join('\n')||'No use');
+    t.style.display='block';t.style.left=Math.min(e.clientX+14,innerWidth-t.offsetWidth-8)+'px';t.style.top=e.clientY+14+'px'};
+  svg.onpointerleave=()=>$('tip').style.display='none';
+}
+async function load(){
+  try{
+    S=await (await fetch('/api/stats')).json(); colour();
+    const sel=$('model'); if(document.activeElement!==sel||sel.disabled) sel.innerHTML=(S.loaded?'':'<option value="">None</option>')+S.models.map(m=>`<option value="${esc(m.alias)}"${m.alias===S.loaded?' selected':''}>${esc(m.label)}</option>`).join('');
+    sel.disabled=!!S.loading;
+    $('state').textContent=S.loading?`Loading ${S.loading}…`:S.loaded?`${S.loaded} is loaded${S.busy?' and answering':''}`:'No model is loaded; the next request loads one';
+    if(S.problem) $('msg').textContent=S.problem;
+    draw();
+  }catch(e){$('state').textContent='The gateway is not answering. Start it with: python3 scripts/gateway.py ensure'}
+}
+$('range').onclick=e=>{if(e.target.dataset.d===undefined)return;days=+e.target.dataset.d;localStorage.days=days;shown=15;draw()};
+$('more').onclick=()=>{shown+=30;draw()};
+$('model').onchange=async e=>{const m=e.target.value;if(!m)return;e.target.disabled=true;e.target.blur();$('msg').textContent='';$('state').textContent=`Loading ${m}…`;
+  const r=await fetch('/api/switch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:m})});
+  if(!r.ok) $('msg').textContent='Not switched: '+(await r.json()).error.message; load()};
+const ro=new ResizeObserver(()=>draw()); ro.observe($('chart'));
+load(); setInterval(load,5000);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+config/*.local.json
+data/
+runs/
+*.gguf
+*.safetensors
+.env*
+__pycache__/
+dist/
+HANDOFF.md
+session_context/
+eval/results/
+eval/tasks*.jsonl
+eval/REVIEW.md
+.claude/*.lock

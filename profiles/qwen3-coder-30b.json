@@ -1,0 +1,52 @@
+{
+  "model": {
+    "hf_id": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+    "ollama_base": "qwen3-coder:30b",
+    "ollama_tuned": "qwen3-coder-mine:30b",
+    "licence": "Apache-2.0",
+    "architecture": "MoE, 30.5B total, 3.3B active, non-thinking"
+  },
+  "harness": "opencode",
+  "run_on": "HP Victus, 32 GB RAM, RTX 2050 4 GB (not checked)",
+  "gpu": {
+    "min_vram_gb": 80,
+    "preferred_vram_gb": 96,
+    "note": "Unsloth reports 63 GB for 16-bit LoRA and about 81 GB peak in its H100 benchmark"
+  },
+  "training": {
+    "method": "bf16 LoRA; Unsloth advises against 4-bit QLoRA for MoE",
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj"
+    ],
+    "freeze": [
+      "router"
+    ],
+    "rank": 16,
+    "alpha": 32,
+    "learning_rate": 0.0001,
+    "max_epochs": 2,
+    "expert_layers_note": "Only if the pilot plateaus. Plain PEFT needs target_parameters for experts",
+    "grad_accum_steps": 8,
+    "warmup_ratio": 0.05,
+    "eval_every_steps": 20
+  },
+  "gates": {
+    "eval_tasks": 60,
+    "runs_per_task": 3,
+    "min_training_tasks": 400,
+    "min_pilot_rows": 300,
+    "scale_rows": 1500,
+    "ship_gain_points": 10
+  },
+  "docs": [
+    "https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct",
+    "https://unsloth.ai/docs/basics/faster-moe",
+    "https://unsloth.ai/docs/models/qwen3-coder-how-to-run-locally",
+    "https://huggingface.co/docs/trl/sft_trainer",
+    "https://huggingface.co/docs/peft/developer_guides/lora",
+    "https://docs.ollama.com/import"
+  ]
+}

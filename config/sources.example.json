@@ -1,0 +1,7 @@
+{
+  "allowed": [{ "path": "D:/code/my-app", "test": "npx vitest run", "note": "" }],
+  "held_out": [{ "path": "D:/code/eval-only-app", "test": "npx vitest run", "note": "never used for training" }],
+  "not_ready": [{ "path": "D:/code/no-tests-yet", "note": "needs tests first" }],
+  "excluded": [{ "path": "D:/work", "reason": "employer or client code" }],
+  "gpu_budget": 0
+}

@@ -1,0 +1,45 @@
+{
+  "model": {
+    "hf_id": "Qwen/Qwen3.5-4B",
+    "ollama_base": "qwen3.5:4b",
+    "ollama_tuned": "qwen3.5-mine:4b",
+    "licence": "Apache-2.0",
+    "architecture": "Dense hybrid-attention, 4B"
+  },
+  "harness": "opencode",
+  "run_on": "chosen per machine by scripts/autosetup.py",
+  "gpu": {
+    "min_vram_gb": 16,
+    "preferred_vram_gb": 24,
+    "note": "Estimate from the bf16 weight size plus activations; not measured"
+  },
+  "training": {
+    "method": "bf16 LoRA",
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj"
+    ],
+    "freeze": [],
+    "rank": 16,
+    "alpha": 32,
+    "learning_rate": 0.0001,
+    "max_epochs": 2,
+    "grad_accum_steps": 8,
+    "warmup_ratio": 0.05,
+    "eval_every_steps": 20
+  },
+  "gates": {
+    "eval_tasks": 60,
+    "runs_per_task": 3,
+    "min_training_tasks": 400,
+    "min_pilot_rows": 300,
+    "scale_rows": 1500,
+    "ship_gain_points": 10
+  },
+  "docs": [
+    "https://huggingface.co/Qwen/Qwen3.5-4B",
+    "https://huggingface.co/docs/peft/developer_guides/lora"
+  ]
+}
